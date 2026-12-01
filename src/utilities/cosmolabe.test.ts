@@ -7,8 +7,12 @@ import {
   findPasses,
   formatLatLon,
   fitToPlan,
+  goalInvocation,
   groundKm,
   planetocentric,
+  polygonOutlines,
+  regionOf,
+  regionRing,
   resolveMission,
   selectionAction,
   sensorIntervals,
@@ -19,7 +23,9 @@ import {
   targetOutcome,
   windowProblems,
   withDestination,
+  withRegion,
 } from './cosmolabe';
+import { goalParameterSchema } from './scheduling';
 
 const span = (span_id: number, startMs: number, endMs: number, type = 'Periapsis') =>
   ({ attributes: { arguments: {}, computedAttributes: {} }, endMs, span_id, startMs, type }) as unknown as Span;
@@ -282,6 +288,22 @@ describe('simulated vehicle state', () => {
   });
 });
 
+describe('span hierarchy', () => {
+  it('names each child span’s parent activity, so the viewer can show a survey with all its exposures', () => {
+    const t = Date.parse('2028-12-15T11:00:00Z');
+    const child = { ...span(8, t, t, 'CaptureImage'), parent_id: 7 } as unknown as Span;
+    const [parent, exposure] = spansToActivities([span(7, t, t + 10_000, 'AcquireSurveyImages'), child], {
+      body: 'Moon',
+      datasetId: 3,
+      planId: 9,
+      planName: 'P',
+      vehicle: 'Polaris-A',
+    });
+    expect(parent.parent).toBeUndefined();
+    expect(exposure.parent).toBe('plandev:plan/9/dataset/3/span/7');
+  });
+});
+
 describe('sensor activity from a simulation resource', () => {
   const on = (v: unknown) => (v ? 'acquiring' : 'off') as 'acquiring' | 'off';
   it('turns a discrete profile into state intervals, a gap into no interval', () => {
@@ -337,5 +359,141 @@ describe('surface point as a goal destination', () => {
       /IAU_MOON/,
     );
     expect(destinationProblems(d, { body: 'Earth', frame: 'IAU_EARTH', latDeg: 0, lonDeg: 0 }).length).toBe(2);
+  });
+});
+
+describe('spatial goal inputs', () => {
+  const r = {
+    arguments: { name: 'surveyName', region: 'surveyRegion' },
+    body: 'Moon',
+    coordinates: {},
+    decode: (v: unknown) => {
+      const g = typeof v === 'string' ? (v ? JSON.parse(v) : null) : v;
+      return g?.geometry?.coordinates?.[0] ?? null;
+    },
+    encode: (ring: [number, number][], name: string) =>
+      JSON.stringify({ geometry: { coordinates: [ring], type: 'Polygon' }, properties: { name }, type: 'Feature' }),
+    frame: 'MOON_ME_DE421',
+    goal: 'PlanHop',
+    label: 'Survey region',
+    radiusKm: 1737.4,
+  };
+  const shape = (coordinates: unknown, more: Record<string, unknown> = {}) => ({
+    body: 'Moon',
+    datum: { kind: 'sphere', radiusKm: 1737.4 },
+    frame: 'MOON_ME_DE421',
+    geometry: { coordinates, type: 'Polygon' },
+    name: 'Crater floor',
+    ...more,
+  });
+  const square: [number, number][] = [
+    [10, -89.8],
+    [20, -89.8],
+    [20, -89.7],
+    [10, -89.7],
+  ];
+
+  it('takes a polygon’s outer ring, closed, across the longitude seam as drawn', () => {
+    expect(regionRing(r, shape([square])).ring).toEqual([...square, square[0]]);
+    const seam: [number, number][] = [
+      [179, -89.8],
+      [-179, -89.8],
+      [-179, -89.7],
+      [179, -89.7],
+      [179, -89.8],
+    ];
+    expect(regionRing(r, shape([seam])).ring).toEqual(seam);
+  });
+
+  it('refuses another body, frame, datum, geometry, holes, the pole, and too few corners', () => {
+    expect(regionRing(r, shape([square], { body: 'Mars' })).problems[0]).toMatch(/on Moon, not Mars/);
+    expect(regionRing(r, shape([square], { frame: 'IAU_MOON' })).problems[0]).toMatch(/IAU_MOON/);
+    expect(regionRing(r, shape([square], { datum: { kind: 'ellipsoid' } })).problems[0]).toMatch(/sphere/);
+    expect(regionRing(r, { ...shape([square]), geometry: { coordinates: [], type: 'LineString' } }).ring).toBeNull();
+    expect(regionRing(r, shape([square, square])).problems[0]).toMatch(/hole/);
+    expect(regionRing(r, shape([[...square.slice(0, 2), [0, -90]]])).problems.join()).toMatch(/pole/);
+    expect(regionRing(r, shape([square.slice(0, 2)])).problems.join()).toMatch(/three corners/);
+  });
+
+  it('writes and reads back the region and its name, keeping every other argument; clears both', () => {
+    const args = { drone: 'Polaris-A', latitude: -89.6, surveyFrames: 20 };
+    const ring = regionRing(r, shape([square])).ring!;
+    const written = withRegion(r, args, ring, 'Crater floor');
+    expect(written).toMatchObject(args);
+    expect(regionOf(r, written)).toEqual({ name: 'Crater floor', ring });
+    const cleared = withRegion(r, written, null, '');
+    expect(cleared).toMatchObject({ ...args, surveyName: '', surveyRegion: '' });
+    expect(regionOf(r, cleared)).toBeNull();
+    expect(regionOf(r, { surveyRegion: '{not json' })).toBeNull();
+  });
+
+  it('picks the goal invocation: chosen, the only one, or the one for the vehicle; never guesses', () => {
+    const g = (id: number, drone: string, name = 'PlanHop') => ({
+      arguments: { drone },
+      goal_invocation_id: id,
+      goal_metadata: { name },
+    });
+    const specs = [g(1, 'Polaris-A'), g(2, 'Polaris-B'), g(3, 'Polaris-A', 'Other')];
+    expect(goalInvocation(specs, 'PlanHop', null).goal).toBeNull();
+    expect(goalInvocation(specs, 'PlanHop', null).candidates).toHaveLength(2);
+    expect(goalInvocation(specs, 'PlanHop', 2).goal?.goal_invocation_id).toBe(2);
+    expect(
+      goalInvocation(specs, 'PlanHop', 99, { argument: 'drone', name: 'Polaris-B' }).goal?.goal_invocation_id,
+    ).toBe(2);
+    expect(goalInvocation([g(1, 'Polaris-A')], 'PlanHop', null).goal?.goal_invocation_id).toBe(1);
+    expect(goalInvocation([g(1, 'A'), g(2, 'A')], 'PlanHop', null, { argument: 'drone', name: 'A' }).goal).toBeNull();
+  });
+
+  it('a value the adapter does not know is no interval (unknown), never acquiring', () => {
+    const t0 = Date.parse('2028-12-15T11:00:00Z');
+    const state = (v: unknown) => ({ ACQUIRING: 'acquiring', OFF: 'off', STANDBY: 'standby' })[v as string] ?? null;
+    expect(
+      sensorIntervals(
+        [
+          { startMs: t0, value: 'STANDBY' },
+          { startMs: t0 + 10_000, value: 'WARMING' },
+          { startMs: t0 + 20_000, value: 'ACQUIRING' },
+        ],
+        t0 + 30_000,
+        state as never,
+      ).map(i => i.state),
+    ).toEqual(['standby', 'acquiring']);
+  });
+});
+
+describe('goal parameter schema', () => {
+  it('uses the invocation’s own revision, else the latest', () => {
+    const versions = [
+      { parameter_schema: 'v1', revision: 1 },
+      { parameter_schema: 'v3', revision: 3 },
+      { parameter_schema: 'v2', revision: 2 },
+    ];
+    expect(goalParameterSchema(versions, 2)).toBe('v2');
+    expect(goalParameterSchema(versions, null)).toBe('v3');
+    expect(goalParameterSchema(versions, 9)).toBe('v3');
+    expect(goalParameterSchema([], 1)).toBeNull();
+  });
+});
+
+describe('planning layer outlines', () => {
+  it('turns polygons into their rings and leaves other geometry', () => {
+    const ring = [
+      [0, -89],
+      [10, -89],
+      [10, -88],
+      [0, -89],
+    ];
+    const out = polygonOutlines({
+      features: [
+        { geometry: { coordinates: [ring, ring], type: 'Polygon' } },
+        { geometry: { coordinates: [[ring], [ring]], type: 'MultiPolygon' } },
+        { geometry: { coordinates: [0, -89], type: 'Point' } },
+      ],
+    });
+    expect(out.features.map(f => [f.geometry.type, (f.geometry.coordinates as unknown[]).length])).toEqual([
+      ['MultiLineString', 2],
+      ['MultiLineString', 2],
+      ['Point', 2],
+    ]);
   });
 });

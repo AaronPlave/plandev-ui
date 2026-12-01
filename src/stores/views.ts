@@ -265,20 +265,13 @@ export function viewTogglePanel(event: ViewToggleEvent) {
 
 /**
  * Implicit navigation, for side effects of selecting/inspecting something (as opposed to an explicit
- * "open this panel" action, which uses viewTogglePanel). Never displaces a panel the user has in the layout:
- * no-op if the component is already visible or its slot holds a user panel; swaps a detail panel in place;
- * shows a hidden slot only when a toggle `type` is given.
+ * "open this panel" action, which uses viewTogglePanel). Never replaces a panel in the layout: it only opens a
+ * hidden slot, and only for a gesture that names where (`type`, e.g. a double-click in a table).
  */
 export function viewRevealPanel(update: Partial<ViewGrid>, type?: ViewToggleType) {
   const grid = get(view)?.definition?.plan?.grid;
-  if (!grid) {
-    return;
-  }
-  const reveal = getGridReveal(grid, update);
-  if (reveal === 'show' && type) {
+  if (grid && type && getGridReveal(grid, update) === 'show') {
     viewTogglePanel({ state: true, type, update });
-  } else if (reveal !== 'none') {
-    viewUpdateGrid(update);
   }
 }
 

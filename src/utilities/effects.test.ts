@@ -12,6 +12,7 @@ import type { SequenceTemplate } from '../types/sequence-template';
 import type { ActivityLayerFilter } from '../types/timeline';
 import effects, { replacePaths } from './effects';
 import * as Modals from './modal';
+import * as Permissions from './permissions';
 import * as Requests from './requests';
 
 const mockPlanStore = await vi.hoisted(() => import('../stores/__mocks__/plan.mock'));
@@ -67,6 +68,56 @@ describe('Handle modal and requests in effects', () => {
       );
 
       expect(get(schedulingGoalSpecifications)[0].arguments).toEqual({ latitude: -89.6, longitude: 0 });
+    });
+
+    it('resolves true only when the update is persisted; refusals and failures leave the local spec alone', async () => {
+      const goal = {
+        arguments: { latitude: -89.7 },
+        enabled: true,
+        goal_id: 1,
+        goal_invocation_id: 7,
+        goal_metadata: null,
+        goal_revision: 1,
+        priority: 0,
+        simulate_after: false,
+        specification_id: 3,
+      } as SchedulingGoalPlanSpecification;
+      const { goal_metadata: _, ...setInput } = goal;
+      const schema = { items: { latitude: { type: 'real' } }, type: 'struct' } as const;
+      const update = (user = mockUser) =>
+        effects.updateSchedulingGoalPlanSpecification(
+          { id: 1, owner: 'test' } as Plan,
+          { ...setInput, arguments: { latitude: -89.5 } },
+          schema as never,
+          [],
+          user,
+        );
+      const reset = () =>
+        schedulingPlanSpecification.updateValue(() => ({ goals: [goal] }) as SchedulingPlanSpecification);
+      vi.spyOn(Errors, 'catchError').mockImplementation(() => {});
+
+      reset();
+      vi.spyOn(Requests, 'reqHasura').mockResolvedValue({
+        updateSchedulingGoalPlanSpecification: { goal_revision: 1 },
+      });
+      expect(await update()).toBe(true);
+
+      reset();
+      vi.spyOn(Requests, 'reqHasura').mockRejectedValue(new Error('network down'));
+      expect(await update()).toBe(false);
+      expect(get(schedulingGoalSpecifications)[0].arguments).toEqual({ latitude: -89.7 });
+
+      reset();
+      vi.spyOn(Requests, 'reqHasura').mockResolvedValue({ updateSchedulingGoalPlanSpecification: null });
+      expect(await update()).toBe(false);
+      expect(get(schedulingGoalSpecifications)[0].arguments).toEqual({ latitude: -89.7 });
+
+      reset();
+      const req = vi.spyOn(Requests, 'reqHasura');
+      req.mockClear();
+      vi.spyOn(Permissions.queryPermissions, 'UPDATE_SCHEDULING_GOAL_PLAN_SPECIFICATION').mockReturnValueOnce(false);
+      expect(await update()).toBe(false);
+      expect(req).not.toHaveBeenCalled();
     });
   });
 

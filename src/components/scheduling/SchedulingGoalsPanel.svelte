@@ -39,6 +39,7 @@
   import PanelHeaderActionButton from '../ui/PanelHeaderActionButton.svelte';
   import PanelHeaderActions from '../ui/PanelHeaderActions.svelte';
   import SchedulingGoal from './goals/SchedulingGoal.svelte';
+  import { goalParameterSchema } from '../../utilities/scheduling';
 
   const schedulingGoalResponsesError = schedulingGoalResponses.error;
   const schedulingPlanSpecificationError = schedulingPlanSpecification.error;
@@ -192,16 +193,11 @@
     } = event;
 
     if ($plan) {
-      // Get the associated parameter schema, or the latest one if goal_revision does not exist.
-      const matchingVersion = goal_metadata?.versions.find(
-        v => goalPlanSpec.goal_revision != null && v.revision === goalPlanSpec.goal_revision,
-      );
-      const fallbackVersion = goal_metadata?.versions.reduce((latest, current) =>
-        current.revision > (latest?.revision ?? -Infinity) ? current : latest,
-      );
-      const parameterSchema = (matchingVersion?.parameter_schema ??
-        fallbackVersion?.parameter_schema ??
-        null) as ValueSchemaStruct;
+      // The invocation's revision's parameter schema, or the latest one if it has no revision.
+      const parameterSchema = goalParameterSchema(
+        goal_metadata?.versions,
+        goalPlanSpec.goal_revision,
+      ) as ValueSchemaStruct;
 
       await effects.updateSchedulingGoalPlanSpecification(
         $plan,

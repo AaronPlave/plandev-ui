@@ -63,7 +63,8 @@ export type CosmolabeMissionState = {
 export type CosmolabeSensors = {
   resource(vehicle: string): string;
   sensor(vehicle: string): string;
-  state(value: unknown): 'acquiring' | 'off' | 'standby';
+  /** Null for a value that names no known state: that time is then unknown, never acquiring. */
+  state(value: unknown): 'acquiring' | 'off' | 'standby' | null;
 };
 
 /**
@@ -83,11 +84,69 @@ export type CosmolabeDestination = {
   label: string;
 };
 
+/**
+ * A goal that takes a surface region (e.g. a survey area): which goal and arguments take a polygon drawn or picked
+ * in the 3D view, in what coordinates, and how the goal wants it written. Scheduling decides what it means.
+ */
+export type CosmolabeRegion = {
+  /** Goal argument names: the polygon (as the adapter encodes it) and, optionally, its name. */
+  arguments: { name?: string; region: string };
+  body: string;
+  /** The goal's coordinate convention, for drawing the region in the scene. */
+  coordinates: Record<string, unknown>;
+  /** The body-fixed frame the goal's coordinates are in; a shape drawn in another is refused. */
+  frame: string;
+  goal: string;
+  label: string;
+  /** Sphere radius (km) of the goal's planetocentric coordinates; a shape on another datum is refused. */
+  radiusKm: number;
+  /** The goal's ring (closed, [lon, lat] degrees in its conventions) from its region argument, or null. */
+  decode(value: unknown): [number, number][] | null;
+  /** The region argument's value for a closed ring ([lon, lat] degrees in the goal's conventions) and name. */
+  encode(ring: [number, number][], name: string): unknown;
+};
+
+/** An optional planning layer the mission publishes (e.g. its terrain coverage), drawn on request. */
+export type CosmolabeLayer = {
+  body: string;
+  color?: string;
+  coordinates: Record<string, unknown>;
+  description?: string;
+  id: string;
+  label: string;
+  /** Draw polygons as their boundaries only (a large area that would otherwise be filled under other layers). */
+  outline?: boolean;
+  style?: Record<string, unknown>;
+  /** GeoJSON FeatureCollection, relative to the adapter. */
+  url: string;
+};
+
+/** A FeatureCollection's polygons as their rings (MultiLineString); other geometries unchanged. */
+export function polygonOutlines(fc: { features: { geometry: { coordinates: unknown; type: string } }[] }) {
+  return {
+    ...fc,
+    features: fc.features.map(f => {
+      const g = f.geometry;
+      const rings =
+        g.type === 'Polygon'
+          ? (g.coordinates as unknown[])
+          : g.type === 'MultiPolygon'
+            ? (g.coordinates as unknown[][]).flat()
+            : null;
+      return rings ? { ...f, geometry: { coordinates: rings, type: 'MultiLineString' } } : f;
+    }),
+  };
+}
+
 /** The mission adapter module (missions/<key>/adapter.js); see plandev-examples/integrations/cosmolabe. */
 export type CosmolabeAdapter = {
   body: string;
   destination?: CosmolabeDestination;
+  /** The goal argument naming which vehicle an invocation is for (to tell several invocations apart). */
+  goalVehicleArgument?: string;
+  layers?: CosmolabeLayer[];
   missionState?: CosmolabeMissionState;
+  region?: CosmolabeRegion;
   sensors?: CosmolabeSensors;
   /** Absent: the mission takes no proposals from the 3D view. */
   targets?: {
@@ -196,6 +255,9 @@ export function spansToActivities(
         kind: 'other',
         mission: ctx.planName,
         name: span.type,
+        // The simulation's span hierarchy (e.g. a survey and its exposures): the viewer shows a selected activity's
+        // whole hierarchy as its context.
+        ...(span.parent_id != null ? { parent: activityId(ctx.planId, ctx.datasetId, span.parent_id) } : {}),
         provenance: {
           authority: 'estimated',
           limitations: 'PlanDev simulation result for this plan revision: planned, not observed operations.',
@@ -509,9 +571,8 @@ export function sensorIntervals(
 ): { end: string; start: string; state: 'acquiring' | 'off' | 'standby' }[] {
   return segments.flatMap((seg, i) => {
     const next = segments[i + 1]?.startMs ?? endMs;
-    return seg.value === null || seg.value === undefined || !(next > seg.startMs)
-      ? []
-      : [{ end: iso(next), start: iso(seg.startMs), state: state(seg.value) }];
+    const s = seg.value === null || seg.value === undefined || !(next > seg.startMs) ? null : state(seg.value);
+    return s ? [{ end: iso(next), start: iso(seg.startMs), state: s }] : [];
   });
 }
 
@@ -562,4 +623,117 @@ export function destinationOf(d: CosmolabeDestination, args: unknown): { latDeg:
   return a[d.arguments.latitude] != null && Number.isFinite(latDeg) && Number.isFinite(lonDeg)
     ? { latDeg, lonDeg }
     : null;
+}
+
+// ── Spatial goal inputs ──────────────────────────────────────────────────────────────────
+
+/**
+ * The invocation of `goal` that spatial inputs go to: the one chosen, else the only one, else the one for `vehicle`
+ * (by the adapter's vehicle argument) when exactly one is. Null when it is ambiguous or there is none.
+ */
+export function goalInvocation<
+  G extends { arguments: unknown; goal_invocation_id: number; goal_metadata?: { name?: string } | null },
+>(
+  specs: G[],
+  goal: string,
+  chosen: number | null,
+  vehicle?: { argument?: string; name: string | null },
+): { candidates: G[]; goal: G | null } {
+  const candidates = specs.filter(s => s.goal_metadata?.name === goal);
+  const pick =
+    candidates.find(s => s.goal_invocation_id === chosen) ??
+    (candidates.length === 1 ? candidates[0] : null) ??
+    (vehicle?.argument && vehicle.name
+      ? (() => {
+          const v = candidates.filter(
+            s => (s.arguments as Record<string, unknown>)?.[vehicle.argument as string] === vehicle.name,
+          );
+          return v.length === 1 ? v[0] : null;
+        })()
+      : null);
+  return { candidates, goal: pick };
+}
+
+/** A shape the operator picked in the 3D view, as Cosmolabe reports it (normalized north/east degrees on its datum). */
+export type PickedShape = {
+  body: string;
+  datum: { kind: string; radiusKm?: number };
+  frame: string;
+  geometry: { coordinates: unknown; type: string };
+  name: string;
+};
+
+/**
+ * The shape's outer ring as the region goal takes it (closed, [lon, lat] degrees in [-180, 180)), or why not:
+ * another body or frame, a datum other than the goal's sphere, not a polygon, holes, too few vertices, or a vertex at
+ * the pole (a ring around the pole). The longitude seam needs no care: the ring's vertices are kept as given.
+ */
+export function regionRing(
+  r: CosmolabeRegion,
+  s: PickedShape,
+): { problems: string[]; ring: [number, number][] | null } {
+  const problems: string[] = [];
+  if (s.body !== r.body) {
+    problems.push(`The ${r.label.toLowerCase()} must be on ${r.body}, not ${s.body}.`);
+  }
+  if (s.frame !== r.frame) {
+    problems.push(`The shape is in ${s.frame}; ${r.goal} takes ${r.frame} coordinates.`);
+  }
+  if (s.datum.kind !== 'sphere' || Math.abs((s.datum.radiusKm ?? NaN) - r.radiusKm) > 1e-6) {
+    problems.push(
+      `The shape's layer is not on ${r.goal}'s ${r.radiusKm} km sphere, so its latitudes are not planetocentric.`,
+    );
+  }
+  if (s.geometry.type !== 'Polygon') {
+    problems.push(`A ${r.label.toLowerCase()} must be a polygon, not a ${s.geometry.type}.`);
+    return { problems, ring: null };
+  }
+  const rings = s.geometry.coordinates as number[][][];
+  if (!Array.isArray(rings) || !Array.isArray(rings[0])) {
+    problems.push('The polygon has no outer ring.');
+    return { problems, ring: null };
+  }
+  if (rings.length > 1) {
+    problems.push(`The polygon has ${rings.length - 1} hole(s); ${r.goal} takes one outer ring.`);
+  }
+  const ring = rings[0].map(p => [+p[0], +p[1]] as [number, number]);
+  const first = ring[0],
+    last = ring[ring.length - 1];
+  if (first && last && (first[0] !== last[0] || first[1] !== last[1])) {
+    ring.push([first[0], first[1]]);
+  }
+  if (ring.length < 4) {
+    problems.push('The polygon needs at least three corners.');
+  }
+  if (
+    ring.some(
+      ([lon, lat]) => !Number.isFinite(lon) || !Number.isFinite(lat) || Math.abs(lat) > 90 || Math.abs(lon) > 180,
+    )
+  ) {
+    problems.push('A vertex is outside latitude −90..90 / longitude −180..180.');
+  } else if (ring.some(([, lat]) => Math.abs(lat) > 89.99999)) {
+    problems.push('A ring around the pole is not supported; draw the region beside the pole.');
+  }
+  return { problems, ring: problems.length ? null : ring.map(([lon, lat]) => [+lon.toFixed(7), +lat.toFixed(7)]) };
+}
+
+/** The goal's arguments with the region (and its name) replaced, or cleared with null; every other argument kept. */
+export function withRegion(r: CosmolabeRegion, args: unknown, ring: [number, number][] | null, name: string) {
+  return {
+    ...((args as Record<string, unknown>) ?? {}),
+    [r.arguments.region]: ring ? r.encode(ring, name) : '',
+    ...(r.arguments.name ? { [r.arguments.name]: ring ? name : '' } : {}),
+  };
+}
+
+/** The region in the goal's arguments, or null. */
+export function regionOf(r: CosmolabeRegion, args: unknown): { name: string; ring: [number, number][] } | null {
+  const a = (args as Record<string, unknown>) ?? {};
+  let ring: [number, number][] | null = null;
+  try {
+    ring = r.decode(a[r.arguments.region]);
+  } catch {
+    ring = null;
+  }
+  return ring?.length ? { name: r.arguments.name ? String(a[r.arguments.name] ?? '') : '', ring } : null;
 }

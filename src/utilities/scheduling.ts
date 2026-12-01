@@ -43,3 +43,14 @@ export function convertResponseToMetadata<M, D>(schedulingResponse: SchedulingMe
 
   return schedulingMetadata;
 }
+
+/** The goal parameter schema of an invocation's revision (the latest when it has none). */
+export function goalParameterSchema<V extends { parameter_schema?: unknown; revision: number }>(
+  versions: V[] | undefined,
+  revision: number | null | undefined,
+): V['parameter_schema'] | null {
+  const list = versions ?? [];
+  const match = revision != null ? list.find(v => v.revision === revision) : undefined;
+  const latest = list.reduce<V | undefined>((a, v) => (!a || v.revision > a.revision ? v : a), undefined);
+  return (match ?? latest)?.parameter_schema ?? null;
+}

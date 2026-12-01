@@ -40,10 +40,16 @@ describe('getGridReveal', () => {
     expect(getGridReveal(userGrid, { rightComponentTop: 'PlanMetadataPanel' })).toBe('none');
     expect(getGridReveal(userGrid, { rightComponentTop: 'TimeCursorPanel' })).toBe('none');
   });
-  test('swaps a selection-detail panel in place', () => {
+  test('never replaces any visible panel, a detail panel included', () => {
     expect(
       getGridReveal({ ...userGrid, rightComponentTop: 'ActivityFormPanel' }, { rightComponentTop: 'TimeCursorPanel' }),
-    ).toBe('swap');
+    ).toBe('none');
+    expect(
+      getGridReveal(
+        { ...userGrid, middleComponentBottom: 'TimelineEditorPanel', middleSplit: true },
+        { middleComponentBottom: 'ActivitySpansTablePanel' },
+      ),
+    ).toBe('none');
   });
   test('shows a hidden slot', () => {
     expect(getGridReveal({ ...userGrid, rightHidden: true }, { rightComponentTop: 'PlanMetadataPanel' })).toBe('show');
@@ -61,12 +67,27 @@ describe('viewRevealPanel', () => {
     expect(grid()).toEqual(userGrid);
   });
 
-  test('swaps a detail panel without collapsing the split', () => {
-    setGrid({ ...userGrid, leftComponentTop: 'SimulationPanel', rightComponentTop: 'ActivityFormPanel' });
-    viewRevealPanel({ rightComponentTop: 'TimeCursorPanel' }, 'right');
-    expect(grid().rightComponentTop).toBe('TimeCursorPanel');
-    expect(grid().rightSplit).toBe(true);
-    expect(grid().rightComponentBottom).toBe('SchedulingGoalsPanel');
+  test('keeps a deliberately placed detail panel, and the 3D view, where they are', () => {
+    const placed = {
+      ...userGrid,
+      leftComponentTop: 'SimulationPanel',
+      rightComponentTop: 'ActivityFormPanel',
+    } as ViewGrid;
+    setGrid(placed);
+    viewRevealPanel({ rightComponentTop: 'TimeCursorPanel' }, 'right'); // time cursor double-click
+    viewRevealPanel({ middleComponentBottom: 'ActivitySpansTablePanel' }); // span selection
+    viewRevealPanel({ rightComponentTop: 'PlanMetadataPanel' }, 'right'); // simulation history
+    expect(grid()).toEqual(placed);
+    const with3d = { ...userGrid, rightComponentTop: 'CosmolabePanel' } as ViewGrid;
+    setGrid(with3d);
+    viewRevealPanel({ rightComponentTop: 'ActivityFormPanel' }, 'right'); // activity-table double-click
+    expect(grid()).toEqual(with3d);
+  });
+
+  test('a selection with no gesture never opens a hidden slot', () => {
+    setGrid({ ...userGrid, rightHidden: true });
+    viewRevealPanel({ rightComponentTop: 'ActivityFormPanel' });
+    expect(grid().rightHidden).toBe(true);
   });
 
   test('opens a hidden column', () => {

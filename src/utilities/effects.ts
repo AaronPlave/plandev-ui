@@ -8074,7 +8074,8 @@ const effects = {
     parameterSchema: ValueSchemaStruct,
     newFiles: File[] = [],
     user: User | null,
-  ) {
+  ): Promise<boolean> {
+    // Resolves true only once the update is persisted; failures are reported here and resolve false.
     try {
       if (!queryPermissions.UPDATE_SCHEDULING_GOAL_PLAN_SPECIFICATION(user, plan)) {
         throwPermissionError('update this scheduling goal plan specification');
@@ -8135,12 +8136,14 @@ const effects = {
         );
         showSuccessToast(`Scheduling Goal Plan Specification Updated Successfully`);
         logMessage('log', `Updated scheduling goal plan specification for plan "${plan.name}" (ID=${plan.id}).`);
+        return true;
       } else {
         throw Error('Unable to update the scheduling goal specification for the plan');
       }
     } catch (e) {
       catchError('log', 'Scheduling Goal Plan Specification Update Failed', e as Error);
       showFailureToast('Scheduling Goal Plan Specification Update Failed');
+      return false;
     }
   },
 

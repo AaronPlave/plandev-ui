@@ -12,7 +12,7 @@
 #                                          # afterwards to record the new integrity
 set -eu
 COSMOLABE_REPO=${COSMOLABE_REPO:-https://github.com/AaronPlave/cosmolabe.git}
-COSMOLABE_COMMIT=00924e8d9d3ff6ce584dba0283d343f61c2bc271
+COSMOLABE_COMMIT=942e4a480f952f1174fea6b9f8915159db93a81f
 here=$(cd "$(dirname "$0")/.." && pwd)
 # Always a dedicated clone at the pinned commit: a developer's own checkout is only a clone source.
 src=$here/.cosmolabe/$COSMOLABE_COMMIT
