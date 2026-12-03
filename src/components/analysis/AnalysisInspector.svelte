@@ -208,9 +208,8 @@
     border-bottom: 1px solid var(--st-gray-20);
     border-radius: 0;
     display: flex;
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
     gap: 2px;
-    overflow-x: auto;
     height: auto;
     justify-content: flex-start;
     min-height: 36px;
@@ -254,7 +253,9 @@
 
   .body {
     display: grid;
+    grid-row: 3;
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
     min-height: 0;
     overflow: hidden;
   }

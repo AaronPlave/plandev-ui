@@ -459,6 +459,7 @@
   .actions {
     align-items: center;
     display: flex;
+    flex-wrap: wrap;
     gap: 4px;
     margin-bottom: 8px;
   }
