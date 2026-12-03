@@ -145,7 +145,7 @@ describe('an import started from an analysis, to be added when it succeeds', () 
 
     effects.importSourceRevision.mockResolvedValue({ revisionId: 31, sourceId: 5 });
     await retryAnalysisImport(failed, user);
-    expect(effects.importSourceRevision).toHaveBeenCalledWith(file, { owner: 'test', sourceId: 5 }, 'auto', user);
+    expect(effects.importSourceRevision).toHaveBeenCalledWith(file, { owner: 'test', sourceId: 5 }, 'auto', user, {}, null);
     expect(get(pendingAnalysisImports)).toMatchObject([{ revisionId: 31, status: 'importing' }]);
     expect(library.count()).toBe(1);
 

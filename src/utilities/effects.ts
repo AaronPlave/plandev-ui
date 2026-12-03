@@ -6636,6 +6636,8 @@ const effects = {
     user: User | null,
     /** More facts to keep with the revision, e.g. the workspace file it is a snapshot of. */
     metadata: Record<string, unknown> = {},
+    /** The adapter's config (e.g. a CSV's column mapping), kept with the revision so the import is reproducible. */
+    adapterConfig: object | null = null,
   ): Promise<{ owner: UserId | null; revisionId: number; sourceId: number } | null> {
     try {
       const allowed =
@@ -6670,6 +6672,7 @@ const effects = {
         {
           revision: {
             adapter,
+            ...(adapterConfig ? { adapter_config: adapterConfig } : {}),
             metadata: { ...metadata, originalFileName: file.name },
             original_file_id: fileId,
             source_id: sourceId,

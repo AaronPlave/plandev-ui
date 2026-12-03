@@ -657,6 +657,7 @@ export async function addAnalysisSource(target: AnalysisSourceTarget, user: User
 
 export type PendingAnalysisImport = {
   adapter: string;
+  adapterConfig?: object | null;
   error?: string;
   /** Kept so a failed import can be tried again. */
   file: File;
@@ -747,7 +748,14 @@ function settleImports(library: Parameters<typeof getImportOutcome>[0]) {
 
 /** Adds the revision to the analysis once its import succeeds. */
 export function addAnalysisSourceWhenImported(
-  imported: { adapter: string; file: File; owner: UserId | null; revisionId: number; sourceId: number },
+  imported: {
+    adapter: string;
+    adapterConfig?: object | null;
+    file: File;
+    owner: UserId | null;
+    revisionId: number;
+    sourceId: number;
+  },
   user: User | null,
 ) {
   importUser = user;
@@ -769,6 +777,8 @@ export async function retryAnalysisImport(failed: PendingAnalysisImport, user: U
     { owner: failed.owner, sourceId: failed.sourceId },
     failed.adapter,
     user,
+    {},
+    failed.adapterConfig ?? null,
   );
   if (result) {
     dismissAnalysisImport(failed.revisionId);

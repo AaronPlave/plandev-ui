@@ -261,6 +261,7 @@
     detail: { add: addIt, ...imported },
   }: CustomEvent<{
     adapter: string;
+    adapterConfig: object | null;
     add: boolean;
     file: File;
     owner: UserId | null;
