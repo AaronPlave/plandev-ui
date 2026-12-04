@@ -5929,6 +5929,9 @@ const effects = {
       SourceActivity,
       'category' | 'end_time' | 'id' | 'name' | 'parameters' | 'source_key' | 'start_time' | 'type'
     > & {
+      /** `metadata.endInvalid`, `metadata.endUnknown`: the record's end is not one the source gave (see analysis.ts). */
+      end_invalid?: unknown;
+      end_unknown?: unknown;
       /** `metadata.parent`: the source key of another record of the revision, when the product named one. */
       parent: unknown;
       /** `metadata.recordKind`: what the adapter says the record is (a reported command, an authored step…). */

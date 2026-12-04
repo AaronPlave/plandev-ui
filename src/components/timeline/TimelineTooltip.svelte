@@ -545,7 +545,9 @@
     const sourceLabel = span.sourceId ? (getSource($timelineSources, span.sourceId)?.label ?? span.sourceId) : null;
     // An activity with no end (a plan directive in an analysis) shows none rather than a zero duration.
     const duration = span.endUnknown
-      ? 'None (no end)'
+      ? span.recordKind === 'Plan directive'
+        ? 'None (no end)'
+        : 'Unknown (no end recorded)'
       : sourceLabel
         ? convertUsToDurationString(span.durationMs * 1000) || '0s'
         : span.duration;

@@ -91,7 +91,10 @@ export function getActivityRefFromSpan(span: Span): AnalysisActivityRef | null {
 
 export type ImportedActivityRecord = {
   category: string | null;
+  /** `metadata.endInvalid` / `metadata.endUnknown`: the stored end is only a placeholder at the start. */
+  end_invalid?: unknown;
   end_time: string;
+  end_unknown?: unknown;
   id: number;
   name: string;
   parameters: Record<string, unknown>;
@@ -142,6 +145,8 @@ export function getRecordKindLabel(
 export function importedActivityToSpan(sourceId: TimelineSourceId, activity: ImportedActivityRecord): Span {
   const startMs = Date.parse(activity.start_time);
   const endMs = Date.parse(activity.end_time);
+  // An unknown or invalid end is stored at the start so the record can be drawn; it is not a zero duration.
+  const endUnknown = activity.end_unknown === true || activity.end_invalid === true;
   return {
     // Parameters are where activity filters look for argument values (Parameter filters).
     attributes: { arguments: activity.parameters as Span['attributes']['arguments'], computedAttributes: {} },
@@ -149,6 +154,7 @@ export function importedActivityToSpan(sourceId: TimelineSourceId, activity: Imp
     duration: '',
     durationMs: endMs - startMs,
     endMs,
+    ...(endUnknown ? { endUnknown: true as const } : {}),
     name: activity.name,
     parent_id:
       activity.parentId === undefined ? null : getActivityDrawingId({ activityId: activity.parentId, sourceId }),

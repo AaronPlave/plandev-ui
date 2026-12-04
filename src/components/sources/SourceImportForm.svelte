@@ -73,7 +73,12 @@
     { file: 'synthetic-raven-style-resources.csv', label: 'RAVEN-style CSV' },
   ];
 
-  $: preview = csvRecords ? describeCsv(csvRecords, csvConfig) : null;
+  /** The name filled in from the file, replaced when another file is chosen unless the user edited it. */
+  let suggestedName: string = '';
+
+  // Only the generic CSV adapter reads this preview's config.
+  $: preview =
+    csvRecords && (adapter === 'auto' || adapter === 'generic_csv') ? describeCsv(csvRecords, csvConfig) : null;
 
   onMount(async () => {
     adapters = getAvailableAdapters(await effects.getSourceAdapters(user));
@@ -81,16 +86,21 @@
   });
 
   async function onFile(event: Event) {
-    file = (event.currentTarget as HTMLInputElement).files?.[0] ?? null;
+    const chosen = (event.currentTarget as HTMLInputElement).files?.[0] ?? null;
+    file = chosen;
     imported = '';
     csvRecords = null;
     csvConfig = {};
-    if (file && !newSourceName) {
-      newSourceName = file.name.replace(/(\.[a-z0-9]+)+$/i, '');
+    if (chosen && (!newSourceName || newSourceName === suggestedName)) {
+      newSourceName = suggestedName = chosen.name.replace(/(\.[a-z0-9]+)+$/i, '');
     }
-    if (file && isCsvFile(file.name)) {
+    if (chosen && isCsvFile(chosen.name)) {
       const head = 256 * 1024;
-      csvRecords = parseCsvHead(await file.slice(0, head).text(), 200, file.size > head).records;
+      const text = await chosen.slice(0, head).text();
+      // Another file may have been chosen while this one was read.
+      if (file === chosen) {
+        csvRecords = parseCsvHead(text, 200, chosen.size > head).records;
+      }
     }
   }
 
@@ -121,7 +131,7 @@
       columns: Object.keys(prune(csvConfig.columns)).length ? prune(csvConfig.columns) : undefined,
       resources: Object.keys(resources).length ? resources : undefined,
     });
-    return csvRecords && Object.keys(config).length ? config : null;
+    return preview && Object.keys(config).length ? config : null;
   }
 
   const numeric = (type: GenericValueType) => type === 'real' || type === 'integer';
@@ -149,7 +159,7 @@
       dispatch('imported', { adapter, adapterConfig: config, add, file, ...result });
       file = null;
       fileInput.value = '';
-      newSourceName = '';
+      newSourceName = suggestedName = '';
       csvRecords = null;
       csvConfig = {};
     }
@@ -324,7 +334,8 @@
           </tbody>
         </table>
         <div class="text-muted-foreground">
-          A blank cell is no sample (the value holds); write <code>gap</code> where data is missing, or
+          Types are inferred from the rows shown; the import checks every row. A blank cell is no sample (the value
+          holds); write <code>gap</code> where data is missing, or
           <code>null</code> for no value.
         </div>
       {/if}

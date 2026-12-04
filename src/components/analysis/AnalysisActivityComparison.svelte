@@ -38,11 +38,16 @@
   }
 
   function end(of: AnalysisActivityDetails): string {
-    return of.endInvalid ? `invalid (${of.endInvalid})` : time(of.endMs);
+    return of.endInvalid ? `invalid (${of.endInvalid})` : of.endUnknown ? 'unknown' : time(of.endMs);
   }
 
   function duration(of: AnalysisActivityDetails): string {
-    return of.endMs === null ? 'unavailable' : formatDelta(of.endMs - of.startMs).slice(1) || '0s';
+    // formatDelta signs every non-zero value ("+25m"); zero is plain "0s".
+    return of.endMs === null
+      ? 'unavailable'
+      : of.endMs === of.startMs
+        ? '0s'
+        : formatDelta(of.endMs - of.startMs).slice(1);
   }
 
   function value(v: unknown): string {
@@ -92,8 +97,8 @@
         <td class="delta">{formatDelta(comparison.startDeltaMs)}</td>
       </tr>
       <tr>
-        <th>End</th><td class:unavailable={reference.endInvalid}>{end(reference)}</td>
-        <td class:unavailable={selected.endInvalid}>{end(selected)}</td>
+        <th>End</th><td class:unavailable={reference.endMs === null}>{end(reference)}</td>
+        <td class:unavailable={selected.endMs === null}>{end(selected)}</td>
         <td class="delta" class:unavailable={comparison.endDeltaMs === null}
           >{comparison.endDeltaMs === null ? 'unavailable' : formatDelta(comparison.endDeltaMs)}</td
         >

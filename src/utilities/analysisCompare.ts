@@ -17,6 +17,8 @@ export type ComparedActivity = {
    * the source wrote before the start (`endInvalid`) is not an end, whatever was drawn for it.
    */
   endMs: number | null;
+  /** The source recorded no end; `endMs` is then null. */
+  endUnknown?: true;
   /** The record's identity in its own source: a source key, a span id, a directive id. */
   key: string;
   name: string;
@@ -79,7 +81,9 @@ export function compareActivities(a: ComparedActivity, b: ComparedActivity): Act
       notes.push(
         record.endInvalid
           ? `${side}'s end in its source (${record.endInvalid}) is before its start: end, duration and overlap are unavailable.`
-          : `${side} has no end: end, duration and overlap are unavailable.`,
+          : record.endUnknown
+            ? `${side}'s end is unknown in its source: end, duration and overlap are unavailable.`
+            : `${side} has no end: end, duration and overlap are unavailable.`,
       );
     }
   }

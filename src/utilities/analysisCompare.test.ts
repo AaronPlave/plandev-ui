@@ -66,6 +66,13 @@ describe('compareActivities', () => {
   });
 });
 
+test('an unknown end is not compared as a zero-length interval', () => {
+  const unknown = { ...predicted, endMs: null, endUnknown: true as const };
+  const result = compareActivities({ ...predicted, key: 'ASRUN', sourceIdentity: 'imported:218' }, unknown);
+  expect([result.endDeltaMs, result.durationDeltaMs, result.interval]).toEqual([null, null, null]);
+  expect(result.notes).toContain("B's end is unknown in its source: end, duration and overlap are unavailable.");
+});
+
 test('formatDelta', () => {
   expect(formatDelta(450_000)).toBe('+7m 30s');
   expect(formatDelta(-25 * 60_000)).toBe('−25m');

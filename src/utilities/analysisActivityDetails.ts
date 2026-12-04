@@ -38,6 +38,8 @@ export type AnalysisActivityDetails = {
    * the start (`endInvalid`, the product's value) is not an end even though the record is drawn at its start.
    */
   endMs: number | null;
+  /** Imported only: the source recorded no end (`metadata.endUnknown`); the record is drawn at its start. */
+  endUnknown?: true;
   fields: [string, string][];
   /** The record's identity in its own source: a source key, a span id, a directive id. */
   key: string;
@@ -173,13 +175,14 @@ export async function loadAnalysisActivityDetails(
       return null;
     }
     const revision = revisions.find(({ id }) => id === binding.revisionId);
-    const { endInvalid, endTime, parent, related } = activity.metadata;
+    const { endInvalid, endTime, endUnknown, parent, related } = activity.metadata;
     // Adapter versions before `endInvalid` kept the product's end as `endTime` only when it was invalid.
     const invalidEnd = endInvalid === true || typeof endTime === 'string' ? `${endTime ?? 'invalid'}` : undefined;
     return {
       cautions: typeof activity.metadata.dataQuality === 'string' ? [activity.metadata.dataQuality] : undefined,
       endInvalid: invalidEnd,
-      endMs: invalidEnd === undefined ? Date.parse(activity.end_time) : null,
+      endMs: invalidEnd === undefined && endUnknown !== true ? Date.parse(activity.end_time) : null,
+      ...(endUnknown === true && invalidEnd === undefined ? { endUnknown: true as const } : {}),
       fields: [
         ['Subsystem', activity.category ?? '—'],
         ['Id in source', `${activity.id}`],

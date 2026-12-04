@@ -2009,7 +2009,9 @@ const gql = {
     query GetSourceActivities($where: source_activity_bool_exp!) {
       activities: ${Queries.SOURCE_ACTIVITIES}(where: $where, order_by: { start_time: asc }) {
         category
+        end_invalid: metadata(path: "endInvalid")
         end_time
+        end_unknown: metadata(path: "endUnknown")
         id
         name
         parameters

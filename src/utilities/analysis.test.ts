@@ -193,6 +193,14 @@ describe('analysis activity identity', () => {
     expect(activity.attributes.arguments).toEqual({ stationId: 'DSS_54' });
     expect(getActivityRefFromDrawingId(activity.span_id)).toEqual({ activityId: 128325, sourceId: 'source-1' });
   });
+
+  it('keeps an unknown or invalid end unknown rather than a zero duration', () => {
+    const record = { category: null, end_time: '2031-01-01T10:00:00Z', id: 1, name: 'Obs', parameters: {} };
+    const at = { start_time: '2031-01-01T10:00:00Z', type: 'Obs' };
+    expect(importedActivityToSpan('s', { ...record, ...at, end_unknown: true }).endUnknown).toBe(true);
+    expect(importedActivityToSpan('s', { ...record, ...at, end_invalid: true }).endUnknown).toBe(true);
+    expect(importedActivityToSpan('s', { ...record, ...at }).endUnknown).toBeUndefined();
+  });
 });
 
 describe('createAnalysisSources', () => {

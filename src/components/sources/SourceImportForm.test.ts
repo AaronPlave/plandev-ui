@@ -58,4 +58,19 @@ describe('SourceImportForm CSV preview', () => {
     expect(screen.queryByRole('alert')).toBeNull();
     expect((screen.getByRole('button', { name: 'Import' }) as HTMLButtonElement).disabled).toBe(false);
   });
+
+  it('shows the preview of the file chosen last, even when an earlier file is read after it', async () => {
+    render(SourceImportForm, { user: null });
+    let release = () => {};
+    const slow = csv('time,Old\n2031-01-01T00:00:00Z,1\n', 'old.csv');
+    const head = slow.slice(0);
+    slow.slice = () => Object.assign(head, { text: () => new Promise<string>(r => (release = () => r('time,Old\n'))) });
+    await choose(slow);
+    await choose(csv('time,New\n2031-01-01T00:00:00Z,1\n', 'new.csv'));
+    await waitFor(() => screen.getByLabelText('New type'));
+    release();
+    await new Promise(r => setTimeout(r, 0));
+    expect(screen.queryByLabelText('Old type')).toBeNull();
+    expect((screen.getByLabelText('Source name') as HTMLInputElement).value).toBe('new');
+  });
 });

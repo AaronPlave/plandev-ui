@@ -363,7 +363,7 @@
       <dl>
         <dt>Type</dt>
         <dd>{current.type}</dd>
-        {#if current.endMs === null && !current.endInvalid}
+        {#if current.endMs === null && !current.endInvalid && !current.endUnknown}
           <dt title="A directive's start, resolved from its anchors; it has no end until simulated">Start (approx.)</dt>
           <dd>{formatDate(new Date(startMs), $plugins.time.primary.format)}</dd>
         {:else}
@@ -373,6 +373,11 @@
             <dt>End</dt>
             <dd title="The product's end ({current.endInvalid}) is before its start">
               <span class="text-muted-foreground">Invalid in the product · duration unknown</span>
+            </dd>
+          {:else if current.endUnknown}
+            <dt>End</dt>
+            <dd title="The source records no end: the record is drawn at its start">
+              <span class="text-muted-foreground">Unknown · duration unknown</span>
             </dd>
           {:else if current.endMs !== null}
             <dt>End</dt>
